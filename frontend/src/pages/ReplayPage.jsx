@@ -1,204 +1,117 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import Board from "../components/Board";
-import AILog from "../components/AILog";
-import PageHeader from "../components/PageHeader";
-import Footer from "../components/Footer";
-import ThemeToggle from "../components/ThemeToggle";
-import MuteToggle from "../components/MuteToggle";
-import NavLink from "../components/NavLink";
+import { useEffect, useState } from "react";
+import AiThinking from "../components/AiThinking";
+import { IconButton } from "../components/Button";
+import Notice from "../components/Notice";
+import ScoredBoard from "../components/ScoredBoard";
 import Select from "../components/Select";
-import { COLORS } from "../lib/colors";
+import Shell from "../components/Shell";
+import Slider from "../components/Slider";
+import { useFetched } from "../hooks/useFetched";
 import { fetchGame } from "../lib/api";
+import { COLOR_NAMES } from "../lib/colors";
+import { resultLabel } from "../lib/labels";
 
-const SPEED_OPTIONS = [
-  { value: "1500", label: "0.5×" },
-  { value: "1000", label: "0.75×" },
-  { value: "700", label: "1×" },
-  { value: "400", label: "1.75×" },
-  { value: "200", label: "3×" },
+const SPEEDS = [
+  { value: 1500, label: "0.5×" },
+  { value: 1000, label: "0.75×" },
+  { value: 700, label: "1×" },
+  { value: 400, label: "1.75×" },
+  { value: 200, label: "3×" },
 ];
 
-function buildFrames(game) {
-  const frames = [{ board: game.initial_board, scores: [0, 0], move: null }];
-  game.moves.forEach((m) => {
-    frames.push({
-      board: m.board_after,
-      scores: [m.score_you_after, m.score_ai_after],
-      move: m,
-    });
-  });
-  return frames;
+export default function ReplayPage({ matchId, scope }) {
+  const game = useFetched(`${matchId}-${scope}`, () => fetchGame(matchId, { scope }));
+
+  return (
+    <Shell page="history">
+      {game === undefined && <Notice>Loading…</Notice>}
+      {game === null && (
+        <Notice>
+          Couldn't find that game.{" "}
+          <a href={`#/history?scope=${scope}`} className="font-semibold text-ink underline underline-offset-4">
+            Back to history
+          </a>
+        </Notice>
+      )}
+      {game && <Replay key={matchId} game={game} />}
+    </Shell>
+  );
 }
 
-export default function ReplayPage({ matchId, scope }) {
-  const [game, setGame] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [idx, setIdx] = useState(0);
-  const [playing, setPlaying] = useState(false);
+function Replay({ game }) {
+  const { moves } = game;
+  const [ply, setPly] = useState(0);
+  const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(700);
-  const timer = useRef(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setGame(null);
-    setIdx(0);
-    if (!matchId) { setLoading(false); return; }
-    fetchGame(matchId, { scope })
-      .then((g) => { if (!cancelled) { setGame(g); setLoading(false); } })
-      .catch(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [matchId, scope]);
-
-  const frames = useMemo(() => (game ? buildFrames(game) : []), [game]);
+  const playing = running && ply < moves.length;
 
   useEffect(() => {
     if (!playing) return;
-    if (idx >= frames.length - 1) { setPlaying(false); return; }
-    timer.current = setTimeout(() => setIdx((i) => Math.min(i + 1, frames.length - 1)), speed);
-    return () => clearTimeout(timer.current);
-  }, [playing, idx, speed, frames.length]);
+    const timer = setTimeout(() => setPly(ply + 1), speed);
+    return () => clearTimeout(timer);
+  }, [playing, ply, speed]);
 
-  const aiEntriesUpToNow = useMemo(() => {
-    if (!game) return [];
-    const entries = [];
-    let aiTurn = 0;
-    for (let i = 0; i < idx; i++) {
-      const m = game.moves[i];
-      if (!m) continue;
-      if (m.side === "ai" && Array.isArray(m.q_values)) {
-        aiTurn += 1;
-        entries.push({ move: m.color, qValues: m.q_values, turn: aiTurn });
-      } else if (m.side === "ai") {
-        aiTurn += 1;
-      }
-    }
-    return entries;
-  }, [game, idx]);
+  const jumpTo = (next) => {
+    setRunning(false);
+    setPly(Math.max(0, Math.min(moves.length, next)));
+  };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-white text-ink dark:bg-dark-bg dark:text-dark-ink">
-        <PageHeader
-          left={<NavLink to={`/history?scope=${scope}`}>← history</NavLink>}
-          right={<><NavLink to="/play">play</NavLink><MuteToggle /><ThemeToggle /></>}
-        >
-          Replay
-        </PageHeader>
-        <main className="mx-auto max-w-3xl px-6 pt-20 text-center font-mono text-xs text-muted dark:text-dark-muted">loading…</main>
-      </div>
-    );
-  }
+  const togglePlay = () => {
+    if (ply === moves.length) setPly(0);
+    setRunning(!playing);
+  };
 
-  if (!matchId || !game) {
-    return (
-      <div className="min-h-screen bg-white text-ink dark:bg-dark-bg dark:text-dark-ink">
-        <PageHeader
-          left={<NavLink to={`/history?scope=${scope}`}>← history</NavLink>}
-          right={<><NavLink to="/play">play</NavLink><MuteToggle /><ThemeToggle /></>}
-        >
-          Replay
-        </PageHeader>
-        <main className="mx-auto max-w-3xl px-6 pt-20 text-center font-mono text-sm text-muted dark:text-dark-muted">
-          {!matchId ? "No match selected." : "Match not found."}
-        </main>
-      </div>
-    );
-  }
-
-  const frame = frames[idx];
-  const move = frame.move;
-  const [h, a] = game.final_scores || [0, 0];
-  const winnerTone =
-    game.winner === "human" ? "var(--you-stroke)" :
-    game.winner === "ai"    ? "var(--ai-stroke)" : undefined;
-  const winnerText =
-    game.winner === "human" ? "you won" :
-    game.winner === "ai"    ? "you lost" : "tie";
+  const move = moves[ply - 1];
+  const decisions = moves
+    .slice(0, ply)
+    .filter((m) => m.side === "ai")
+    .map((m, i) => ({ turn: i + 1, move: m.color, qValues: m.q_values }))
+    .filter((e) => e.qValues);
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-ink dark:bg-dark-bg dark:text-dark-ink">
-      <PageHeader
-        left={<NavLink to={`/history?scope=${scope}`}>← history</NavLink>}
-        right={<><NavLink to="/play">play</NavLink><MuteToggle /><ThemeToggle /></>}
-      >
-        Replay
-      </PageHeader>
-
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-5 px-4 pb-12 sm:px-6">
-        <div className="flex flex-wrap items-center justify-center gap-4 font-mono text-[11px]">
-          <span className="text-muted dark:text-dark-muted">{game.plies} turns</span>
-          <span className="text-muted dark:text-dark-muted">final {h}–{a}</span>
-          <span style={{ color: winnerTone }}>{winnerText}</span>
-        </div>
-
-        <div className="flex items-center gap-6 font-mono text-sm">
-          <span style={{ color: "var(--you-stroke)" }}>you {frame.scores[0]}</span>
-          <span className="text-muted dark:text-dark-muted">·</span>
-          <span style={{ color: "var(--ai-stroke)" }}>ai {frame.scores[1]}</span>
-        </div>
-
-        <Board board={frame.board} />
-
-        <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-[10px] uppercase tracking-wider">
-          <button onClick={() => { setPlaying(false); setIdx(0); }} className="rounded-lg border border-line px-3 py-1 text-muted hover:border-ink hover:text-ink dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink">⏮</button>
-          <button onClick={() => { setPlaying(false); setIdx((i) => Math.max(0, i - 1)); }} className="rounded-lg border border-line px-3 py-1 text-muted hover:border-ink hover:text-ink dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink">◀</button>
-          <button
-            onClick={() => setPlaying((p) => !p)}
-            className="rounded-lg border border-ink bg-ink px-4 py-1 text-white dark:border-dark-ink dark:bg-dark-ink dark:text-dark-bg"
-          >
-            {playing ? "pause" : "play"}
-          </button>
-          <button onClick={() => { setPlaying(false); setIdx((i) => Math.min(frames.length - 1, i + 1)); }} className="rounded-lg border border-line px-3 py-1 text-muted hover:border-ink hover:text-ink dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink">▶</button>
-          <button onClick={() => { setPlaying(false); setIdx(frames.length - 1); }} className="rounded-lg border border-line px-3 py-1 text-muted hover:border-ink hover:text-ink dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink">⏭</button>
-          <Select
-            ariaLabel="Playback speed"
-            value={String(speed)}
-            onChange={(v) => setSpeed(Number(v))}
-            options={SPEED_OPTIONS}
-          />
-        </div>
-
-        <input
-          type="range"
-          min={0}
-          max={frames.length - 1}
-          value={idx}
-          onChange={(e) => { setPlaying(false); setIdx(Number(e.target.value)); }}
-          className="w-full max-w-md accent-ink dark:accent-dark-ink"
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="flex flex-col gap-5">
+        <ScoredBoard
+          board={move ? move.board_after : game.initial_board}
+          active={move?.side}
+          status={ply === moves.length ? resultLabel(game.winner) : ""}
         />
-
-        <div className="flex min-h-7 items-center gap-2 font-mono text-[11px]">
-          {idx === 0 ? (
-            <span className="text-muted dark:text-dark-muted">initial position</span>
-          ) : (
-            <>
-              <span className="text-muted dark:text-dark-muted">ply {idx} / {frames.length - 1}</span>
-              <span className="opacity-50">·</span>
-              <span style={{ color: move.side === "you" ? "var(--you-stroke)" : "var(--ai-stroke)" }}>
-                {move.side === "you" ? "you" : "ai"} played
-              </span>
-              <span
-                className="inline-block h-4 w-4 rounded border border-line dark:border-dark-line"
-                style={{ backgroundColor: COLORS[move.color] }}
-              />
-              {move.side === "ai" && move.q_values && (
-                <span className="tabular-nums text-muted dark:text-dark-muted">
-                  · Q {move.q_values[move.color].toFixed(2)}
-                </span>
-              )}
-            </>
-          )}
-        </div>
-
-        {aiEntriesUpToNow.length > 0 && (
-          <div className="mt-4 w-full">
-            <AILog entries={aiEntriesUpToNow} initiallyExpanded />
+        <section className="flex flex-col gap-2 rounded-3xl bg-tile p-4 sm:p-5">
+          <div className="flex justify-between gap-4">
+            <span className="font-semibold">
+              {move
+                ? `${move.side === "you" ? "You" : "AI"} played ${COLOR_NAMES[move.color].toLowerCase()}`
+                : "Start of the game"}
+            </span>
+            <span className="tabular-nums text-muted">
+              {ply} of {moves.length}
+            </span>
           </div>
-        )}
-
-        <Footer className="mt-auto" />
-      </main>
+          <Slider
+            label="Position in the game"
+            max={moves.length}
+            value={ply}
+            onChange={jumpTo}
+            valueText={`Move ${ply} of ${moves.length}`}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center">
+              <IconButton icon="start" label="Go to start" onClick={() => jumpTo(0)} />
+              <IconButton icon="back" label="Step back" onClick={() => jumpTo(ply - 1)} />
+              <IconButton
+                icon={playing ? "pause" : "play"}
+                label={playing ? "Pause" : "Play"}
+                look="primary"
+                onClick={togglePlay}
+              />
+              <IconButton icon="forward" label="Step forward" onClick={() => jumpTo(ply + 1)} />
+              <IconButton icon="end" label="Go to end" onClick={() => jumpTo(moves.length)} />
+            </div>
+            <Select label="Speed" options={SPEEDS} value={speed} onChange={setSpeed} />
+          </div>
+        </section>
+      </div>
+      <AiThinking entries={decisions} />
     </div>
   );
 }

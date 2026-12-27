@@ -1,39 +1,40 @@
-/**
- * On-theme styled native <select>. Uses `appearance-none` plus a chevron so
- * it inherits accessibility/keyboard behaviour while looking like the rest of
- * the bordered mono controls.
- */
-export default function Select({
-  value,
-  onChange,
-  options,
-  ariaLabel,
-  className = "",
-}) {
+import { Select as Base } from "@base-ui/react/select";
+import Icon from "./Icon";
+
+export default function Select({ label, options, value, onChange, className = "" }) {
   return (
-    <div className={`relative inline-block ${className}`}>
-      <select
-        aria-label={ariaLabel}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="appearance-none rounded-lg border border-line bg-transparent py-1 pl-3 pr-7 font-mono text-[11px] uppercase tracking-wider text-muted transition-colors hover:border-ink hover:text-ink focus:border-ink focus:outline-none dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink dark:focus:border-dark-muted"
-      >
-        {options.map((o) => (
-          <option
-            key={String(o.value)}
-            value={o.value}
-            className="bg-white text-ink dark:bg-dark-bg dark:text-dark-ink"
-          >
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <span
-        aria-hidden
-        className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-[9px] text-muted dark:text-dark-muted"
-      >
-        ▾
-      </span>
-    </div>
+    <Base.Root items={options} value={value} onValueChange={onChange}>
+      <div className={`flex items-center gap-3 ${className}`}>
+        <Base.Label className="text-sm text-muted">{label}</Base.Label>
+        <Base.Trigger className="flex min-h-11 min-w-28 items-center gap-2 rounded-2xl bg-raised pl-4 pr-3 text-left font-semibold shadow-raised transition-colors hover:bg-press">
+          <Base.Value className="flex-1 truncate" />
+          <Base.Icon className="text-muted transition-transform duration-150 data-[popup-open]:rotate-180">
+            <Icon name="chevron" />
+          </Base.Icon>
+        </Base.Trigger>
+      </div>
+      <Base.Portal>
+        <Base.Positioner className="z-50 outline-none" sideOffset={8} align="end" alignItemWithTrigger={false}>
+          <Base.Popup className="max-h-[var(--available-height)] min-w-[var(--anchor-width)] origin-[var(--transform-origin)] overflow-y-auto rounded-3xl bg-raised p-2 shadow-pop outline-none transition-[transform,opacity] duration-150 ease-out data-[ending-style]:scale-[0.97] data-[starting-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
+            <Base.List>
+              {options.map((o) => (
+                <Base.Item
+                  key={o.value}
+                  value={o.value}
+                  className="flex min-h-11 cursor-default items-center justify-between gap-4 rounded-2xl px-3 font-semibold outline-none data-[highlighted]:bg-press"
+                >
+                  <Base.ItemText>{o.label}</Base.ItemText>
+                  <span className="w-5">
+                    <Base.ItemIndicator>
+                      <Icon name="check" />
+                    </Base.ItemIndicator>
+                  </span>
+                </Base.Item>
+              ))}
+            </Base.List>
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
   );
 }

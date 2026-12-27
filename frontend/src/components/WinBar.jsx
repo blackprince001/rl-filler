@@ -1,13 +1,13 @@
 export default function WinBar({ wins, draws, losses }) {
-  const total = wins + draws + losses;
-  if (total === 0) {
-    return <div className="h-2 w-full rounded-full bg-line/40 dark:bg-dark-line/40" />;
-  }
   return (
-    <div className="flex h-2 w-full overflow-hidden rounded-full bg-line/30 dark:bg-dark-line/30">
-      <div className="bg-[var(--you-stroke)]" style={{ width: `${(wins / total) * 100}%` }} />
-      <div className="bg-muted/50 dark:bg-dark-muted/40" style={{ width: `${(draws / total) * 100}%` }} />
-      <div className="bg-[var(--ai-stroke)]" style={{ width: `${(losses / total) * 100}%` }} />
+    <div className="flex h-3 w-full gap-1 overflow-hidden rounded-full">
+      <Share of={wins} className="bg-[#a89368]" />
+      <Share of={draws} className="bg-soft" />
+      <Share of={losses} className="bg-[#7b8794]" />
     </div>
   );
+}
+
+function Share({ of, className }) {
+  return of > 0 ? <div className={`rounded-full ${className}`} style={{ flexGrow: of, flexBasis: 0 }} /> : null;
 }

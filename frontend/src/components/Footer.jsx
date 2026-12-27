@@ -1,15 +1,12 @@
-export default function Footer({ className = "" }) {
+export default function Footer() {
   return (
-    <footer
-      className={`flex items-center justify-center gap-2 py-4 font-mono text-[10px] uppercase tracking-widest text-muted dark:text-dark-muted ${className}`}
-    >
-      <span>Flood-It · DQN</span>
-      <span className="opacity-50">·</span>
+    <footer className="flex flex-wrap items-center justify-center gap-x-5 pb-6 pt-12 text-sm text-muted">
+      <span>Flood-It, played by a DQN</span>
       <a
         href="https://github.com/blackprince001"
         target="_blank"
         rel="noreferrer"
-        className="transition-colors hover:text-ink dark:hover:text-dark-ink"
+        className="rounded transition-colors hover:text-ink"
       >
         @blackprince001
       </a>
