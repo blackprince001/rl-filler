@@ -87,3 +87,11 @@ uv run --group train python -m backend.training.ladder --run runs/v1/round0600.p
 `backend/training/train.py` is the original DQN training script.
 
 Run the tests with `uv run pytest`.
+
+## Licence
+
+You may use and change this, at work too. You may not offer other people a product that competes with it, even a free one. [LICENSE](LICENSE) has the full terms (PolyForm Perimeter 1.0.1).
+
+If you pass on a copy, changed or not, keep the licence and its Required Notice line. If you're using it, or want to do something the licence doesn't allow, [open an issue](https://github.com/blackprince001/rl-filler/issues). I'd like to know.
+
+The trained models are covered too.
