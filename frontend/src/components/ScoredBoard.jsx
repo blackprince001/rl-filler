@@ -3,7 +3,7 @@ import Board from "./Board";
 import RollingNumber from "./RollingNumber";
 
 /** Each score sits beside the corner its player floods from. */
-export default function ScoredBoard({ board, active, status, names }) {
+export default function ScoredBoard({ board, active, status, names, note }) {
   return (
     <div className="mx-auto flex w-full max-w-[400px] flex-col gap-3">
       <div className="flex items-end justify-between gap-4">
@@ -16,6 +16,7 @@ export default function ScoredBoard({ board, active, status, names }) {
         </p>
         <Score name={names?.you ?? "You"} tiles={tilesIn(territoryOf(board, "you"))} active={active === "you"} />
       </div>
+      {note && <p className="text-center text-muted">{note}</p>}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import ScoredBoard from "../components/ScoredBoard";
 import Shell from "../components/Shell";
 import Switch from "../components/Switch";
 import { useRoom } from "../hooks/useRoom";
-import { levelName, plural } from "../lib/labels";
+import { handOutLabel, levelName, plural } from "../lib/labels";
 import { navigate } from "../lib/router";
 
 const other = (seat) => (seat === "first" ? "second" : "first");
@@ -52,8 +52,9 @@ export default function RoomPage({ code, watch }) {
             names={names}
             active={turn && (turn === bottom ? "you" : "ai")}
             status={statusOf(room, names, online)}
+            note={room.handedOut && handOutLabel(room.handedOut, names)}
           />
-          {you && !waiting && !winner && (
+          {you && !waiting && !winner && turn && (
             <ColorPicker
               blocked={{
                 ...(room.last[other(you)] !== null && { [room.last[other(you)]]: "your friend just played it" }),
@@ -122,6 +123,7 @@ function statusOf(room, names, online) {
   const { you, turn, winner, claimed } = room;
   if (!online) return "Reconnecting…";
   if (!room.game_id) return you ? "Waiting for your friend" : "Waiting for a second player";
+  if (!winner && !turn) return "All walled off";
   if (winner === "tie") return "Tie";
   if (winner && you) {
     if (claimed) return winner === you ? "You won, your friend left" : "You lost, you were away";

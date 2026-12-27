@@ -11,7 +11,7 @@ import Shell from "../components/Shell";
 import { useFetched } from "../hooks/useFetched";
 import { useFloodGame } from "../hooks/useFloodGame";
 import { fetchLevels } from "../lib/api";
-import { againstAi, levelName, resultLabel } from "../lib/labels";
+import { againstAi, handOutLabel, levelName, resultLabel } from "../lib/labels";
 import { navigate } from "../lib/router";
 
 const LEVEL_KEY = "floodit-level";
@@ -20,7 +20,7 @@ export default function PlayPage() {
   const levels = useFetched("levels", fetchLevels);
   const [chosen, setChosen] = useState(() => localStorage.getItem(LEVEL_KEY));
   const game = useFloodGame(chosen);
-  const { board, conn, thinking, winner } = game;
+  const { board, conn, thinking, winner, handedOut } = game;
 
   if (!board) {
     return (
@@ -45,7 +45,7 @@ export default function PlayPage() {
   };
 
   const status =
-    conn !== "open" ? "Reconnecting…" : winner ? resultLabel(winner) : thinking ? "AI is thinking…" : "Your move";
+    conn !== "open" ? "Reconnecting…" : winner ? resultLabel(winner) : handedOut ? "All walled off" : thinking ? "AI is thinking…" : "Your move";
 
   return (
     <Shell page="play">
@@ -53,9 +53,10 @@ export default function PlayPage() {
         <div className="flex flex-col gap-5">
           <ScoredBoard
             board={board}
-            active={winner ? null : thinking ? "ai" : "you"}
+            active={winner || handedOut ? null : thinking ? "ai" : "you"}
             status={status}
             names={game.level && againstAi(game.level)}
+            note={handedOut && handOutLabel(handedOut, againstAi(game.level))}
           />
           {winner ? (
             <div className="flex flex-wrap justify-center gap-3">
@@ -65,7 +66,7 @@ export default function PlayPage() {
               <Button onClick={() => navigate(`/replay?id=${game.id}&scope=all`)}>Watch replay</Button>
             </div>
           ) : (
-            <ColorPicker blocked={blocked} waiting={thinking || conn !== "open"} onPick={game.play} />
+            <ColorPicker blocked={blocked} waiting={thinking || handedOut || conn !== "open"} onPick={game.play} />
           )}
           {levels && (
             <LevelPicker

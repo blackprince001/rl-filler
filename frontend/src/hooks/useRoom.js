@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ensureSession } from "../lib/api";
 import { loseChime, thock, tick, tieChime, winChime } from "../lib/audio";
 import { ROOM_WS_URL } from "../lib/config";
-import { flood, turned } from "../lib/flood";
+import { flood, handOut, turned } from "../lib/flood";
 import { playerKey } from "../lib/player";
+import { LAST_MOVE_MS } from "./useFloodGame";
 
 const RECONNECT_MS = 2000;
 
@@ -20,6 +21,7 @@ export function useRoom(code, watch) {
     let left = false;
     let reconnect;
     let before = null;
+    let reveal;
 
     function receive(event) {
       const msg = JSON.parse(event.data);
@@ -28,14 +30,39 @@ export function useRoom(code, watch) {
         setConn("gone");
         return;
       }
-      playSounds(before, msg);
-      before = msg;
+      clearTimeout(reveal);
       setConn("open");
-      setRoom({
+      const handedOut = justHandedOut(before, msg);
+      if (handedOut) {
+        const sealed = { ...msg, board: handedOut.board, winner: null, turn: null };
+        playSounds(before, sealed);
+        show(sealed, handedOut);
+        reveal = setTimeout(() => {
+          playSounds(sealed, msg);
+          show(msg, handedOut);
+        }, LAST_MOVE_MS);
+      } else {
+        playSounds(before, msg);
+        show(msg);
+      }
+      before = msg;
+    }
+
+    function show(msg, handedOut) {
+      const flipped = msg.you === "second";
+      setRoom((r) => ({
         ...msg,
         claimAt: msg.claim_ms === null ? null : Date.now() + msg.claim_ms,
-        board: msg.you === "second" ? turned(msg.board) : msg.board,
-      });
+        board: flipped ? turned(msg.board) : msg.board,
+        // Later news, such as someone leaving, shouldn't take the explanation away.
+        handedOut: handedOut
+          ? flipped
+            ? { you: handedOut.ai, ai: handedOut.you }
+            : handedOut
+          : r?.game_id === msg.game_id && msg.winner
+            ? r.handedOut
+            : null,
+      }));
     }
 
     function connect() {
@@ -55,6 +82,7 @@ export function useRoom(code, watch) {
     return () => {
       left = true;
       clearTimeout(reconnect);
+      clearTimeout(reveal);
       socket.current?.close();
     };
   }, [code, watch]);
@@ -76,6 +104,13 @@ export function useRoom(code, watch) {
     rematch: () => send({ type: "REMATCH" }),
     setPublic: (value) => send({ type: "PUBLIC", public: value }),
   };
+}
+
+/** What the move that just ended the game handed out, seen from the first player's side. */
+function justHandedOut(before, now) {
+  if (!now.winner || now.claimed || before?.game_id !== now.game_id || before.plies !== now.plies - 1) return null;
+  const mover = before.turn;
+  return handOut(before.board, mover === "first" ? "you" : "ai", now.last[mover], now.board);
 }
 
 function playSounds(before, now) {

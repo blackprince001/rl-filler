@@ -16,6 +16,11 @@ export function seenBy({ level, viewer, winner, final_scores: [first, second] })
 
 export const againstAi = (level) => ({ ai: `${levelName(level)} AI`, you: "You" });
 
+/** Why the board filled up at once at the end. */
+export function handOutLabel({ you, ai }, names) {
+  return `No tile is left that both can reach, so each side keeps what it walled off: ${names.ai} +${ai}, ${names.you} +${you}.`;
+}
+
 export function levelName(level) {
   return level[0].toUpperCase() + level.slice(1);
 }

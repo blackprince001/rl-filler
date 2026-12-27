@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ensureSession } from "../lib/api";
 import { WS_URL } from "../lib/config";
-import { flood, territoryOf, tilesIn } from "../lib/flood";
+import { flood, handOut, territoryOf, tilesIn } from "../lib/flood";
 import { loseChime, thock, tick, tieChime, winChime } from "../lib/audio";
 
 const RECONNECT_MS = 3000;
 // The server answers with both moves at once. Holding the reply back lets your flood land first.
 const YOUR_MOVE_MS = 650;
+// Long enough to see the last move before the walled-off tiles are handed out.
+export const LAST_MOVE_MS = 1600;
 
-const EMPTY = { id: null, level: null, board: null, lastAiMove: null, log: [], over: false };
+const EMPTY = { id: null, level: null, board: null, lastAiMove: null, log: [], handedOut: null, over: false };
 
 /** `level` is who the next game is against. The one on the board keeps the opponent it started with. */
 export function useFloodGame(level) {
@@ -17,6 +19,7 @@ export function useFloodGame(level) {
   const [thinking, setThinking] = useState(false);
   const socket = useRef(null);
   const movedAt = useRef(0);
+  const lastPlayed = useRef(null);
   const nextLevel = useRef(level);
 
   useEffect(() => {
@@ -27,20 +30,30 @@ export function useFloodGame(level) {
     let left = false;
     let reconnect;
     let reveal;
+    let shown = null;
 
     function receive(msg) {
       setThinking(false);
       if (msg.type === "INIT") {
+        shown = msg.board;
         setGame({ ...EMPTY, id: msg.game_id, level: msg.level, board: msg.board });
         return;
       }
       const decision = msg.ai_decision;
       const over = msg.type === "GAME_OVER";
+      const yours = flood(shown, "you", lastPlayed.current);
+      const handedOut =
+        over &&
+        (decision
+          ? handOut(yours, "ai", decision.chosen_action, msg.board)
+          : handOut(shown, "you", lastPlayed.current, msg.board));
+      shown = msg.board;
       setGame((g) => ({
         ...g,
-        board: msg.board,
+        board: handedOut ? handedOut.board : msg.board,
         lastAiMove: msg.last_ai_move,
-        over,
+        handedOut: handedOut || null,
+        over: over && !handedOut,
         log: decision
           ? [
               ...g.log,
@@ -54,12 +67,15 @@ export function useFloodGame(level) {
           : g.log,
       }));
       if (decision) thock();
-      if (over) {
-        const [you, ai] = msg.scores;
-        if (you > ai) winChime();
-        else if (you < ai) loseChime();
-        else tieChime();
-      }
+      if (handedOut) reveal = setTimeout(finish, LAST_MOVE_MS, msg);
+      else if (over) finish(msg);
+    }
+
+    function finish({ board, scores: [you, ai] }) {
+      setGame((g) => ({ ...g, board, over: true }));
+      if (you > ai) winChime();
+      else if (you < ai) loseChime();
+      else tieChime();
     }
 
     function connect() {
@@ -95,6 +111,7 @@ export function useFloodGame(level) {
   const play = (color) => {
     tick();
     movedAt.current = Date.now();
+    lastPlayed.current = color;
     setThinking(true);
     setGame((g) => ({ ...g, board: flood(g.board, "you", color) }));
     send({ type: "MOVE", color });

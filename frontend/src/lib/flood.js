@@ -29,5 +29,17 @@ export function flood(board, player, color) {
   return board.map((row, r) => row.map((c, i) => (territory[r][i] >= 0 ? color : c)));
 }
 
+/**
+ * The move that seals the last wall ends the game, and the server's board already has the walled-off
+ * tiles handed out. This takes the two apart: the board after the move alone, and what each side was then given.
+ * Null when nothing was handed out.
+ */
+export function handOut(before, player, color, after) {
+  const board = flood(before, player, color);
+  const given = (who) => tilesIn(territoryOf(after, who)) - tilesIn(territoryOf(board, who));
+  const [you, ai] = [given("you"), given("ai")];
+  return you + ai > 0 ? { board, you, ai } : null;
+}
+
 /** The board from the other player's side. */
 export const turned = (board) => board.map((row) => row.toReversed()).toReversed();
