@@ -49,6 +49,10 @@ CREATE INDEX IF NOT EXISTS idx_moves_game_id ON moves(game_id);
 # Games from before levels existed were all against the network that is now "easy".
 LEVEL = "COALESCE(level, 'easy')"
 
+# Between two people, the first player is stored where the human goes ('human', 'you')
+# and the second where the AI goes ('ai').
+FRIEND = "friend"
+
 
 def _now_ms() -> int:
   return int(time.time() * 1000)
@@ -65,8 +69,9 @@ class Telemetry:
     self._conn.execute("PRAGMA synchronous=NORMAL")
     self._conn.executescript(SCHEMA)
     columns = {row[1] for row in self._conn.execute("PRAGMA table_info(games)")}
-    if "level" not in columns:
-      self._conn.execute("ALTER TABLE games ADD COLUMN level TEXT")
+    for column in ("level", "opponent_id_hash", "end_reason"):
+      if column not in columns:
+        self._conn.execute(f"ALTER TABLE games ADD COLUMN {column} TEXT")
     self._queue: asyncio.Queue[tuple[str, tuple] | None] = asyncio.Queue()
     self._worker: asyncio.Task | None = None
 
@@ -100,13 +105,14 @@ class Telemetry:
     client_id_hash: str | None,
     initial_board: list[list[int]],
     level: str,
+    opponent_id_hash: str | None = None,
   ) -> None:
     self._queue.put_nowait(
       (
         """
         INSERT OR IGNORE INTO games
-            (game_id, created_at, client_id_hash, initial_board_json, level)
-        VALUES (?, ?, ?, ?, ?)
+            (game_id, created_at, client_id_hash, initial_board_json, level, opponent_id_hash)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
         (
           game_id,
@@ -114,6 +120,7 @@ class Telemetry:
           client_id_hash,
           json.dumps(initial_board),
           level,
+          opponent_id_hash,
         ),
       )
     )
@@ -159,6 +166,7 @@ class Telemetry:
     final_score_you: int,
     final_score_ai: int,
     total_plies: int,
+    end_reason: str = "played",
   ) -> None:
     self._queue.put_nowait(
       (
@@ -168,7 +176,8 @@ class Telemetry:
                winner = ?,
                final_score_you = ?,
                final_score_ai = ?,
-               total_plies = ?
+               total_plies = ?,
+               end_reason = ?
          WHERE game_id = ?
         """,
         (
@@ -177,6 +186,7 @@ class Telemetry:
           int(final_score_you),
           int(final_score_ai),
           int(total_plies),
+          end_reason,
           game_id,
         ),
       )
@@ -198,10 +208,17 @@ async def telemetry_context(db_path: Path):
     await t.stop()
 
 
+# Which seat the person asking had. Only games between two people need it.
+VIEWER = f"""CASE WHEN level IS NOT '{FRIEND}' THEN NULL
+                  WHEN client_id_hash = ? THEN 'first'
+                  WHEN opponent_id_hash = ? THEN 'second' END"""
+
+
 def fetch_games(
   db_path: Path,
   *,
   scope_hash: str | None,
+  viewer_hash: str | None,
   page: int,
   page_size: int,
 ) -> dict[str, Any]:
@@ -213,7 +230,7 @@ def fetch_games(
   where_parts = ["ended_at IS NOT NULL"]
   params: list[Any] = []
   if scope_hash is not None:
-    where_parts.append("client_id_hash = ?")
+    where_parts.append("? IN (client_id_hash, opponent_id_hash)")
     params.append(scope_hash)
   where = " AND ".join(where_parts)
 
@@ -229,13 +246,13 @@ def fetch_games(
              (SELECT m.board_after_json FROM moves m
                 WHERE m.game_id = g.game_id
                 ORDER BY m.ply DESC LIMIT 1)        AS final_board_json,
-             g.initial_board_json, {LEVEL}
+             g.initial_board_json, {LEVEL}, {VIEWER}, end_reason
       FROM games g
       WHERE {where}
       ORDER BY g.ended_at DESC
       LIMIT ? OFFSET ?
       """,
-      tuple(params) + (page_size, offset),
+      (viewer_hash, viewer_hash, *params, page_size, offset),
     ).fetchall()
   finally:
     conn.close()
@@ -253,6 +270,8 @@ def fetch_games(
         "plies": r[6],
         "final_board": final_board,
         "level": r[9],
+        "viewer": r[10],
+        "claimed": r[11] == "claimed",
       }
     )
   return {"total": total, "page": page, "page_size": page_size, "items": items}
@@ -263,30 +282,21 @@ def fetch_game(
   *,
   game_id: str,
   scope_hash: str | None,
+  viewer_hash: str | None,
 ) -> dict[str, Any] | None:
   """Full game detail with every move. scope_hash=None means \"any\"."""
   conn = sqlite3.connect(str(db_path))
   try:
-    if scope_hash is None:
-      meta = conn.execute(
-        f"""
-        SELECT game_id, created_at, ended_at, winner,
-               final_score_you, final_score_ai, total_plies,
-               initial_board_json, {LEVEL}
-        FROM games WHERE game_id = ?
-        """,
-        (game_id,),
-      ).fetchone()
-    else:
-      meta = conn.execute(
-        f"""
-        SELECT game_id, created_at, ended_at, winner,
-               final_score_you, final_score_ai, total_plies,
-               initial_board_json, {LEVEL}
-        FROM games WHERE game_id = ? AND client_id_hash = ?
-        """,
-        (game_id, scope_hash),
-      ).fetchone()
+    mine = "" if scope_hash is None else "AND ? IN (client_id_hash, opponent_id_hash)"
+    meta = conn.execute(
+      f"""
+      SELECT game_id, created_at, ended_at, winner,
+             final_score_you, final_score_ai, total_plies,
+             initial_board_json, {LEVEL}, {VIEWER}, end_reason
+      FROM games WHERE game_id = ? {mine}
+      """,
+      (viewer_hash, viewer_hash, game_id, *([] if scope_hash is None else [scope_hash])),
+    ).fetchone()
     if meta is None:
       return None
     moves = conn.execute(
@@ -309,6 +319,8 @@ def fetch_game(
     "plies": meta[6],
     "initial_board": json.loads(meta[7]),
     "level": meta[8],
+    "viewer": meta[9],
+    "claimed": meta[10] == "claimed",
     "moves": [
       {
         "ply": m[0],
@@ -325,8 +337,8 @@ def fetch_game(
 
 
 def fetch_stats(db_path: Path, *, scope_hash: str | None) -> dict[str, Any]:
-  """Aggregate stats. scope_hash=None means \"all clients\"."""
-  where_parts = ["ended_at IS NOT NULL"]
+  """Aggregate stats against the AI. scope_hash=None means \"all clients\"."""
+  where_parts = ["ended_at IS NOT NULL", f"level IS NOT '{FRIEND}'"]
   params: list[Any] = []
   if scope_hash is not None:
     where_parts.append("client_id_hash = ?")

@@ -2,6 +2,20 @@ export function resultLabel(winner) {
   return { human: "You won", ai: "You lost", tie: "Tie" }[winner];
 }
 
+/** A saved game as the person looking at it saw it. Friend games are stored from the first player's side. */
+export function seenBy({ level, viewer, winner, final_scores: [first, second] }) {
+  if (level !== "friend") return { result: resultLabel(winner), scores: [first, second], against: level && levelName(level) };
+  const flipped = viewer === "second";
+  const swapped = { human: "ai", ai: "human", tie: "tie" }[winner];
+  return {
+    result: viewer ? resultLabel(flipped ? swapped : winner) : { human: "Player 1 won", ai: "Player 2 won", tie: "Tie" }[winner],
+    scores: flipped ? [second, first] : [first, second],
+    against: "a friend",
+  };
+}
+
+export const againstAi = (level) => ({ ai: `${levelName(level)} AI`, you: "You" });
+
 export function levelName(level) {
   return level[0].toUpperCase() + level.slice(1);
 }
@@ -10,8 +24,8 @@ export function percent(part, whole) {
   return whole ? `${Math.round((part / whole) * 100)}%` : "–";
 }
 
-export function plural(count, noun) {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+export function plural(count, noun, many = `${noun}s`) {
+  return `${count} ${count === 1 ? noun : many}`;
 }
 
 export function timeAgo(ms) {

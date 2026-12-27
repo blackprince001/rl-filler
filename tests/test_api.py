@@ -1,3 +1,4 @@
+import random
 import sqlite3
 
 import pytest
@@ -16,10 +17,8 @@ def client(tmp_path, monkeypatch):
 
 def play_to_the_end(socket, state):
   while state["type"] != "GAME_OVER":
-    corner = state["board"][-1][-1]
-    # Working through the colours in turn reaches every tile sooner or later.
-    ahead = [(corner + step) % 6 for step in range(1, 6)]
-    color = next(c for c in ahead if c != state["last_ai_move"])
+    taken = (state["board"][-1][-1], state["last_ai_move"])
+    color = random.choice([c for c in range(6) if c not in taken])
     socket.send_json({"type": "MOVE", "color": color})
     state = socket.receive_json()
   return state
@@ -42,7 +41,7 @@ def test_a_game_at_each_level_finishes_and_is_recorded(tmp_path, monkeypatch, le
     assert state["level"] == level
     end = play_to_the_end(socket, state)
   assert sum(end["scores"]) == 56
-  replay = api.fetch_game(path, game_id=end["game_id"], scope_hash=None)
+  replay = api.fetch_game(path, game_id=end["game_id"], scope_hash=None, viewer_hash=None)
   assert replay["level"] == level
   assert replay["final_scores"] == end["scores"]
   assert replay["moves"][-1]["board_after"] == end["board"]
@@ -74,7 +73,7 @@ def test_games_from_before_levels_count_as_easy(tmp_path):
   old.close()
   Telemetry(path)
   Telemetry(path)  # Starting twice must not try to add the column again.
-  assert api.fetch_games(path, scope_hash=None, page=1, page_size=9)["items"][0]["level"] == "easy"
+  assert api.fetch_games(path, scope_hash=None, viewer_hash=None, page=1, page_size=9)["items"][0]["level"] == "easy"
   assert api.fetch_stats(path, scope_hash=None)["by_level"] == [
     {"level": "easy", "games": 1, "you_wins": 1, "ai_wins": 0, "ties": 0}
   ]

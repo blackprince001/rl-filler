@@ -1,9 +1,9 @@
 import { COLORS, COLOR_NAMES } from "../lib/colors";
 
 /** Colours that can't be played shrink away instead of being crossed out. */
-export default function ColorPicker({ blocked, waiting, onPick }) {
+export default function ColorPicker({ blocked, waiting, faded = false, onPick }) {
   return (
-    <div role="group" aria-label="Pick a colour" className="mx-auto grid w-full max-w-[400px] grid-cols-6 gap-2">
+    <div role="group" aria-label="Pick a colour" className={`mx-auto grid w-full max-w-[400px] grid-cols-6 gap-2 transition-opacity duration-200 ${faded ? "opacity-35" : ""}`}>
       {COLORS.map((color, i) => {
         const reason = blocked[i];
         return (

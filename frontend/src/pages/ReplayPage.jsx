@@ -8,8 +8,9 @@ import Shell from "../components/Shell";
 import Slider from "../components/Slider";
 import { useFetched } from "../hooks/useFetched";
 import { fetchGame } from "../lib/api";
+import { turned } from "../lib/flood";
 import { COLOR_NAMES } from "../lib/colors";
-import { resultLabel } from "../lib/labels";
+import { againstAi, seenBy } from "../lib/labels";
 
 const SPEEDS = [
   { value: 1500, label: "0.5×" },
@@ -62,6 +63,16 @@ function Replay({ game }) {
   };
 
   const move = moves[ply - 1];
+  const board = move ? move.board_after : game.initial_board;
+  const friends = game.level === "friend";
+  const flipped = game.viewer === "second";
+  const { result } = seenBy(game);
+  const names = friends
+    ? game.viewer
+      ? { you: "You", ai: "Friend" }
+      : { you: "Player 1", ai: "Player 2" }
+    : game.level && againstAi(game.level);
+  const mover = move && (friends ? names[flipped === (move.side === "you") ? "ai" : "you"] : move.side === "you" ? "You" : "AI");
   const decisions = moves
     .slice(0, ply)
     .filter((m) => m.side === "ai")
@@ -72,16 +83,16 @@ function Replay({ game }) {
     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex flex-col gap-5">
         <ScoredBoard
-          board={move ? move.board_after : game.initial_board}
-          active={move?.side}
-          level={game.level}
-          status={ply === moves.length ? resultLabel(game.winner) : ""}
+          board={flipped ? turned(board) : board}
+          active={move && (flipped ? { you: "ai", ai: "you" }[move.side] : move.side)}
+          names={names}
+          status={ply === moves.length ? result : ""}
         />
         <section className="flex flex-col gap-2 rounded-3xl bg-tile p-4 sm:p-5">
           <div className="flex justify-between gap-4">
             <span className="font-semibold">
               {move
-                ? `${move.side === "you" ? "You" : "AI"} played ${COLOR_NAMES[move.color].toLowerCase()}`
+                ? `${mover} played ${COLOR_NAMES[move.color].toLowerCase()}`
                 : "Start of the game"}
             </span>
             <span className="tabular-nums text-muted">
@@ -112,7 +123,7 @@ function Replay({ game }) {
           </div>
         </section>
       </div>
-      <AiThinking entries={decisions} />
+      {!friends && <AiThinking entries={decisions} />}
     </div>
   );
 }

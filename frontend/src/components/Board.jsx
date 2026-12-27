@@ -3,12 +3,13 @@ import { cornerOf, territoryOf } from "../lib/flood";
 
 const CELL = 60;
 const RIPPLE_MS = 28;
+const NAMES = { ai: "AI", you: "You" };
 
 /**
- * The human floods from the bottom-right corner, the AI from the top-left.
+ * You flood from the bottom-right corner, your opponent from the top-left.
  * A white line marks the edge of each territory.
  */
-export default function Board({ board, thumbnail = false }) {
+export default function Board({ board, names = NAMES, thumbnail = false }) {
   const rows = board.length;
   const cols = board[0].length;
   const territories = { ai: territoryOf(board, "ai"), you: territoryOf(board, "you") };
@@ -17,7 +18,7 @@ export default function Board({ board, thumbnail = false }) {
     <svg
       viewBox={`0 0 ${cols * CELL} ${rows * CELL}`}
       role={thumbnail ? undefined : "img"}
-      aria-label={thumbnail ? undefined : "Board. The AI holds the top left, you hold the bottom right."}
+      aria-label={thumbnail ? undefined : `Board. Top left: ${names.ai}. Bottom right: ${names.you}.`}
       aria-hidden={thumbnail || undefined}
       className={`block h-auto w-full ${thumbnail ? "rounded-xl" : "rounded-3xl"}`}
     >
@@ -54,7 +55,7 @@ export default function Board({ board, thumbnail = false }) {
                 fill={ON_COLORS[board[r][c]]}
                 className="font-display font-medium"
               >
-                {player === "ai" ? "AI" : "You"}
+                {cornerLabel(names[player])}
               </text>
             )}
           </g>
@@ -62,6 +63,12 @@ export default function Board({ board, thumbnail = false }) {
       })}
     </svg>
   );
+}
+
+/** A label has one tile to fit in. Longer names are left to the score beside the corner. */
+function cornerLabel(name) {
+  const short = name.replace(/^Player (?=\d)/, "P").replace(/^.* AI$/, "AI");
+  return short.length > 3 ? "" : short;
 }
 
 /** Every edge where a territory meets a tile it doesn't hold. The board's own rim is left out. */

@@ -6,6 +6,7 @@ import Footer from "./Footer";
 
 const PAGES = [
   { id: "play", label: "Play" },
+  { id: "live", label: "Live" },
   { id: "history", label: "History" },
   { id: "stats", label: "Stats" },
 ];

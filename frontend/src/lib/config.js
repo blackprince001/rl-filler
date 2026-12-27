@@ -22,3 +22,4 @@ export const API_URL =
   (import.meta.env.VITE_WS_URL
     ? import.meta.env.VITE_WS_URL.replace(/^wss:/, "https:").replace(/^ws:/, "http:").replace(/\/ws\/game$/, "")
     : d.api);
+export const ROOM_WS_URL = `${API_URL.replace(/^http/, "ws")}/ws/room`;

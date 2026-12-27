@@ -7,7 +7,8 @@ import Segmented from "../components/Segmented";
 import Shell from "../components/Shell";
 import { useFetched } from "../hooks/useFetched";
 import { fetchGames } from "../lib/api";
-import { levelName, plural, resultLabel, timeAgo } from "../lib/labels";
+import { plural, seenBy, timeAgo } from "../lib/labels";
+import { turned } from "../lib/flood";
 import { navigate } from "../lib/router";
 
 const OUTCOMES = [
@@ -17,6 +18,9 @@ const OUTCOMES = [
   { value: "tie", label: "Tied" },
 ];
 
+const outcomeFor = (g) =>
+  g.viewer === "second" ? ({ human: "ai", ai: "human" }[g.winner] ?? g.winner) : g.winner;
+
 export default function HistoryPage({ scope }) {
   const [outcome, setOutcome] = useState("any");
   const [{ page, pageScope }, setPaging] = useState({ page: 1, pageScope: scope });
@@ -25,7 +29,7 @@ export default function HistoryPage({ scope }) {
 
   const data = useFetched(`${scope}-${current}`, () => fetchGames({ scope, page: current }));
   const items = data?.items ?? [];
-  const shown = items.filter((g) => outcome === "any" || g.winner === outcome);
+  const shown = items.filter((g) => outcome === "any" || outcomeFor(g) === outcome);
   const pages = data ? Math.ceil(data.total / data.page_size) : 0;
 
   return (
@@ -48,25 +52,28 @@ export default function HistoryPage({ scope }) {
       {items.length > 0 && shown.length === 0 && <Notice>No games with that result on this page.</Notice>}
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
-        {shown.map((g) => (
+        {shown.map((g) => {
+          const { result, scores, against } = seenBy(g);
+          return (
           <a
             key={g.game_id}
             href={`#/replay?id=${g.game_id}&scope=${scope}`}
             className="flex flex-col gap-3 rounded-3xl bg-tile p-4 transition-[background-color,transform] duration-150 hover:bg-press active:scale-[0.99]"
           >
-            <Board board={g.final_board} thumbnail />
+            <Board board={g.viewer === "second" ? turned(g.final_board) : g.final_board} thumbnail />
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-semibold">{resultLabel(g.winner)}</span>
+              <span className="font-semibold">{result}</span>
               <span className="font-display text-lg font-medium tabular-nums">
-                {g.final_scores[0]}–{g.final_scores[1]}
+                {scores[0]}–{scores[1]}
               </span>
             </div>
             <div className="-mt-3 flex justify-between gap-2 text-[15px] text-muted">
-              <span>{g.level ? `vs ${levelName(g.level)}` : plural(g.plies, "move")}</span>
+              <span>{against ? `vs ${against}` : plural(g.plies, "move")}</span>
               <span>{timeAgo(g.ended_at || g.created_at)}</span>
             </div>
           </a>
-        ))}
+          );
+        })}
       </div>
 
       {pages > 1 && (

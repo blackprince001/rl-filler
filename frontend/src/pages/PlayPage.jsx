@@ -2,14 +2,16 @@ import { useState } from "react";
 import AiThinking from "../components/AiThinking";
 import { Button } from "../components/Button";
 import ColorPicker from "../components/ColorPicker";
+import HowToPlay from "../components/HowToPlay";
 import Notice from "../components/Notice";
 import LevelPicker from "../components/LevelPicker";
+import PlayFriend from "../components/PlayFriend";
 import ScoredBoard from "../components/ScoredBoard";
 import Shell from "../components/Shell";
 import { useFetched } from "../hooks/useFetched";
 import { useFloodGame } from "../hooks/useFloodGame";
 import { fetchLevels } from "../lib/api";
-import { levelName, resultLabel } from "../lib/labels";
+import { againstAi, levelName, resultLabel } from "../lib/labels";
 import { navigate } from "../lib/router";
 
 const LEVEL_KEY = "floodit-level";
@@ -49,7 +51,12 @@ export default function PlayPage() {
     <Shell page="play">
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex flex-col gap-5">
-          <ScoredBoard board={board} active={winner ? null : thinking ? "ai" : "you"} status={status} level={game.level} />
+          <ScoredBoard
+            board={board}
+            active={winner ? null : thinking ? "ai" : "you"}
+            status={status}
+            names={game.level && againstAi(game.level)}
+          />
           {winner ? (
             <div className="flex flex-wrap justify-center gap-3">
               <Button look="primary" onClick={() => game.restart()}>
@@ -58,9 +65,7 @@ export default function PlayPage() {
               <Button onClick={() => navigate(`/replay?id=${game.id}&scope=all`)}>Watch replay</Button>
             </div>
           ) : (
-            <>
-              <ColorPicker blocked={blocked} waiting={thinking || conn !== "open"} onPick={game.play} />
-            </>
+            <ColorPicker blocked={blocked} waiting={thinking || conn !== "open"} onPick={game.play} />
           )}
           {levels && (
             <LevelPicker
@@ -71,31 +76,19 @@ export default function PlayPage() {
               note={started && !winner && level !== game.level && `${levelName(level)} starts with your next game.`}
             />
           )}
-          {started && !winner && (
-            <Button
-              look="quiet"
-              className="self-center"
-              disabled={thinking || conn !== "open"}
-              onClick={() => game.restart()}
-            >
-              Start over
-            </Button>
-          )}
+          <div className="flex flex-wrap justify-center gap-3">
+            {started && !winner && (
+              <Button look="quiet" disabled={thinking || conn !== "open"} onClick={() => game.restart()}>
+                Start over
+              </Button>
+            )}
+            <PlayFriend look="quiet" />
+          </div>
         </div>
 
         <aside className="flex flex-col gap-4">
           <AiThinking key={game.id} entries={game.log} />
-          <section className="rounded-3xl bg-tile p-6">
-            <h2 className="text-lg font-semibold">How to play</h2>
-            <p className="mt-1 leading-relaxed text-muted">
-              Pick a colour and your corner turns into it, taking every tile of that colour it touches. You can't pick
-              your own colour or the one the AI just played.
-            </p>
-            <p className="mt-3 leading-relaxed text-muted">
-              Wall off an area and it's yours: the game ends once no tile is within reach of both of you, and the
-              walled-off ones are handed out. Whoever holds more wins.
-            </p>
-          </section>
+          <HowToPlay opponent="the AI" />
         </aside>
       </div>
     </Shell>

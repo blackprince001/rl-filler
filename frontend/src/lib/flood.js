@@ -28,3 +28,6 @@ export function flood(board, player, color) {
   const territory = territoryOf(board, player);
   return board.map((row, r) => row.map((c, i) => (territory[r][i] >= 0 ? color : c)));
 }
+
+/** The board from the other player's side. */
+export const turned = (board) => board.map((row) => row.toReversed()).toReversed();
