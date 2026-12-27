@@ -62,7 +62,7 @@ The ratings in the app come from a tournament where every agent plays every othe
 
 "Play a friend" opens a game with its own link. The first person to open the link takes the other seat, and anyone after that watches. Each browser keeps a secret that holds its seat, so a refresh or a dropped connection doesn't lose the game. If a player is gone for a minute, or doesn't move for five, the other can claim the win.
 
-Friend games are private to the link unless a player turns on "Let anyone watch". Games against the AI are always listed on the Live page while they're being played. Games in progress live in the server's memory, so restarting the server ends them.
+Friend games are private to the link unless a player turns on "Let anyone watch". Private ones stay out of everyone else's history too. Games against the AI are always listed on the Live page while they're being played. Games in progress live in the server's memory, so restarting the server ends them.
 
 Friend games are saved with their replays but left out of the stats.
 

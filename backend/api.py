@@ -357,6 +357,7 @@ def record_end_between_two(room: Room, telemetry: Telemetry) -> None:
     final_score_ai=int(second),
     total_plies=room.plies,
     end_reason="claimed" if room.claimed else "played",
+    listed=room.public,
   )
 
 

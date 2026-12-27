@@ -72,6 +72,8 @@ class Telemetry:
     for column in ("level", "opponent_id_hash", "end_reason"):
       if column not in columns:
         self._conn.execute(f"ALTER TABLE games ADD COLUMN {column} TEXT")
+    if "listed" not in columns:
+      self._conn.execute("ALTER TABLE games ADD COLUMN listed INTEGER")
     self._queue: asyncio.Queue[tuple[str, tuple] | None] = asyncio.Queue()
     self._worker: asyncio.Task | None = None
 
@@ -167,6 +169,7 @@ class Telemetry:
     final_score_ai: int,
     total_plies: int,
     end_reason: str = "played",
+    listed: bool = True,
   ) -> None:
     self._queue.put_nowait(
       (
@@ -177,7 +180,8 @@ class Telemetry:
                final_score_you = ?,
                final_score_ai = ?,
                total_plies = ?,
-               end_reason = ?
+               end_reason = ?,
+               listed = ?
          WHERE game_id = ?
         """,
         (
@@ -187,6 +191,7 @@ class Telemetry:
           int(final_score_ai),
           int(total_plies),
           end_reason,
+          int(listed),
           game_id,
         ),
       )
@@ -232,6 +237,9 @@ def fetch_games(
   if scope_hash is not None:
     where_parts.append("? IN (client_id_hash, opponent_id_hash)")
     params.append(scope_hash)
+  else:
+    # A friend game nobody listed stays between the people who have its link.
+    where_parts.append(f"(level IS NOT '{FRIEND}' OR listed = 1)")
   where = " AND ".join(where_parts)
 
   conn = sqlite3.connect(str(db_path))

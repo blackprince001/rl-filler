@@ -211,3 +211,20 @@ def test_full_rooms_drop_the_emptiest_and_never_one_in_use(monkeypatch):
   with pytest.raises(RoomsFull):
     lobby.open_for_two()
 
+
+
+@pytest.mark.parametrize("public", [False, True])
+def test_everyones_history_only_has_friend_games_that_were_listed(tmp_path, monkeypatch, public):
+  path = tmp_path / "games.db"
+  monkeypatch.setattr(api, "DB_PATH", path)
+  with TestClient(api.app) as client:
+    code = client.post("/rooms").json()["code"]
+    with client.websocket_connect(f"/ws/room/{code}") as ana, client.websocket_connect(f"/ws/room/{code}") as ben:
+      join(ana, ANA)
+      join(ben, BEN)
+      shot = ana.receive_json()
+      ana.send_json({"type": "PUBLIC", "public": public})
+      ana.receive_json(), ben.receive_json()
+      finish({FIRST: ana, SECOND: ben}, shot)
+  everyone = api.fetch_games(path, scope_hash=None, viewer_hash=None, page=1, page_size=9)
+  assert everyone["total"] == len(everyone["items"]) == int(public)
