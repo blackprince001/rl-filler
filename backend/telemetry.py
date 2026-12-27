@@ -46,6 +46,10 @@ CREATE INDEX IF NOT EXISTS idx_moves_game_id ON moves(game_id);
 """
 
 
+# Games from before levels existed were all against the network that is now "easy".
+LEVEL = "COALESCE(level, 'easy')"
+
+
 def _now_ms() -> int:
   return int(time.time() * 1000)
 
@@ -60,6 +64,9 @@ class Telemetry:
     self._conn.execute("PRAGMA journal_mode=WAL")
     self._conn.execute("PRAGMA synchronous=NORMAL")
     self._conn.executescript(SCHEMA)
+    columns = {row[1] for row in self._conn.execute("PRAGMA table_info(games)")}
+    if "level" not in columns:
+      self._conn.execute("ALTER TABLE games ADD COLUMN level TEXT")
     self._queue: asyncio.Queue[tuple[str, tuple] | None] = asyncio.Queue()
     self._worker: asyncio.Task | None = None
 
@@ -92,19 +99,21 @@ class Telemetry:
     game_id: str,
     client_id_hash: str | None,
     initial_board: list[list[int]],
+    level: str,
   ) -> None:
     self._queue.put_nowait(
       (
         """
         INSERT OR IGNORE INTO games
-            (game_id, created_at, client_id_hash, initial_board_json)
-        VALUES (?, ?, ?, ?)
+            (game_id, created_at, client_id_hash, initial_board_json, level)
+        VALUES (?, ?, ?, ?, ?)
         """,
         (
           game_id,
           _now_ms(),
           client_id_hash,
           json.dumps(initial_board),
+          level,
         ),
       )
     )
@@ -119,7 +128,7 @@ class Telemetry:
     board_after: list[list[int]],
     score_you: int,
     score_ai: int,
-    q_values: list[float] | None,
+    q_values: list[float | None] | None,
   ) -> None:
     self._queue.put_nowait(
       (
@@ -220,7 +229,7 @@ def fetch_games(
              (SELECT m.board_after_json FROM moves m
                 WHERE m.game_id = g.game_id
                 ORDER BY m.ply DESC LIMIT 1)        AS final_board_json,
-             g.initial_board_json
+             g.initial_board_json, {LEVEL}
       FROM games g
       WHERE {where}
       ORDER BY g.ended_at DESC
@@ -243,6 +252,7 @@ def fetch_games(
         "final_scores": [r[4], r[5]],
         "plies": r[6],
         "final_board": final_board,
+        "level": r[9],
       }
     )
   return {"total": total, "page": page, "page_size": page_size, "items": items}
@@ -259,20 +269,20 @@ def fetch_game(
   try:
     if scope_hash is None:
       meta = conn.execute(
-        """
+        f"""
         SELECT game_id, created_at, ended_at, winner,
                final_score_you, final_score_ai, total_plies,
-               initial_board_json, client_id_hash
+               initial_board_json, {LEVEL}
         FROM games WHERE game_id = ?
         """,
         (game_id,),
       ).fetchone()
     else:
       meta = conn.execute(
-        """
+        f"""
         SELECT game_id, created_at, ended_at, winner,
                final_score_you, final_score_ai, total_plies,
-               initial_board_json, client_id_hash
+               initial_board_json, {LEVEL}
         FROM games WHERE game_id = ? AND client_id_hash = ?
         """,
         (game_id, scope_hash),
@@ -298,6 +308,7 @@ def fetch_game(
     "final_scores": [meta[4], meta[5]],
     "plies": meta[6],
     "initial_board": json.loads(meta[7]),
+    "level": meta[8],
     "moves": [
       {
         "ply": m[0],
@@ -339,10 +350,19 @@ def fetch_stats(db_path: Path, *, scope_hash: str | None) -> dict[str, Any]:
       tuple(params),
     ).fetchone()
 
+    by_level = conn.execute(
+      f"""
+      SELECT {LEVEL}, COUNT(*),
+             SUM(winner = 'human'), SUM(winner = 'ai'), SUM(winner = 'tie')
+      FROM games WHERE {where} GROUP BY 1
+      """,
+      tuple(params),
+    ).fetchall()
+
     recent = conn.execute(
       f"""
       SELECT game_id, winner, total_plies,
-             final_score_you, final_score_ai, ended_at
+             final_score_you, final_score_ai, ended_at, {LEVEL}
       FROM games WHERE {where}
       ORDER BY ended_at DESC LIMIT 10
       """,
@@ -363,6 +383,10 @@ def fetch_stats(db_path: Path, *, scope_hash: str | None) -> dict[str, Any]:
       "avg_ai": round(totals[6], 2) if totals[6] is not None else 0,
       "unique_clients": totals[7] or 0,
     },
+    "by_level": [
+      {"level": r[0], "games": r[1], "you_wins": r[2], "ai_wins": r[3], "ties": r[4]}
+      for r in by_level
+    ],
     "recent": [
       {
         "game_id": r[0],
@@ -370,6 +394,7 @@ def fetch_stats(db_path: Path, *, scope_hash: str | None) -> dict[str, Any]:
         "plies": r[2],
         "final_scores": [r[3], r[4]],
         "ended_at": r[5],
+        "level": r[6],
       }
       for r in recent
     ],

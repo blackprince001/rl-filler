@@ -4,7 +4,7 @@ import Shell from "../components/Shell";
 import WinBar from "../components/WinBar";
 import { useFetched } from "../hooks/useFetched";
 import { fetchStats } from "../lib/api";
-import { percent, plural, resultLabel, timeAgo } from "../lib/labels";
+import { levelName, percent, plural, resultLabel, timeAgo } from "../lib/labels";
 import { navigate } from "../lib/router";
 
 export default function StatsPage({ scope }) {
@@ -22,12 +22,14 @@ export default function StatsPage({ scope }) {
           {scope === "mine" ? "Finish a game and your numbers will show up here." : "Nobody has finished a game yet."}
         </Notice>
       )}
-      {stats?.totals.games > 0 && <Numbers totals={stats.totals} recent={stats.recent} scope={scope} />}
+      {stats?.totals.games > 0 && <Numbers totals={stats.totals} recent={stats.recent} levels={stats.by_level ?? []} scope={scope} />}
     </Shell>
   );
 }
 
-function Numbers({ totals, recent, scope }) {
+const LEVELS = ["easy", "medium", "hard", "expert"];
+
+function Numbers({ totals, recent, levels, scope }) {
   const { games, you_wins, ai_wins, ties, avg_plies, avg_you, avg_ai, unique_clients } = totals;
   return (
     <>
@@ -49,6 +51,26 @@ function Numbers({ totals, recent, scope }) {
         </div>
       </section>
 
+      {levels.length > 0 && (
+        <>
+          <h2 className="pt-4 text-xl font-semibold">By level</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {LEVELS.map((name) => levels.find((l) => l.level === name))
+              .filter(Boolean)
+              .map((l) => (
+                <section key={l.level} className="flex flex-col gap-4 rounded-3xl bg-tile p-5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="font-semibold">{levelName(l.level)}</h3>
+                    <span className="text-[15px] text-muted">{plural(l.games, "game")}</span>
+                  </div>
+                  <Figure value={percent(l.you_wins, l.games)} label={scope === "mine" ? "you won" : "people won"} />
+                  <WinBar wins={l.you_wins} draws={l.ties} losses={l.ai_wins} />
+                </section>
+              ))}
+          </div>
+        </>
+      )}
+
       <h2 className="pt-4 text-xl font-semibold">Recent games</h2>
       <ul className="rounded-3xl bg-tile p-3">
         {recent.map((g) => (
@@ -58,7 +80,10 @@ function Numbers({ totals, recent, scope }) {
               className="flex min-h-12 items-center gap-4 rounded-2xl px-3 transition-colors hover:bg-press"
             >
               <span className="flex-1 font-semibold">{resultLabel(g.winner)}</span>
-              <span className="hidden flex-1 text-muted sm:block">{plural(g.plies, "move")}</span>
+              <span className="hidden flex-1 text-muted sm:block">
+                {g.level && `vs ${levelName(g.level)}, `}
+                {plural(g.plies, "move")}
+              </span>
               <span className="tabular-nums">
                 {g.final_scores[0]}–{g.final_scores[1]}
               </span>

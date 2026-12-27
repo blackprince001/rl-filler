@@ -23,3 +23,7 @@ logs
 backend/data/
 backend/backend/
 data/
+
+# Training checkpoints and exported games
+runs/
+*.jsonl

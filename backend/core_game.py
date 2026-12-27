@@ -1,143 +1,21 @@
 import numpy as np
 
+from backend.boards import COLORS, HEIGHT, HUMAN, WIDTH, Boards, deal, unpack
+
 
 class FloodItGame:
-  def __init__(self, width=7, height=8, n_colors=6):
-    self.width = width
-    self.height = height
-    self.n_colors = n_colors
-    self.board = np.zeros((height, width), dtype=int)
-    self.last_p1_move = None
-    self.last_p2_move = None
+  def __init__(self, seed=None):
+    self.width = WIDTH
+    self.height = HEIGHT
+    self.n_colors = COLORS
+    self.rng = np.random.default_rng(seed)
     self.reset()
 
   def reset(self):
-    self.board = self._generate_scattered_board()
-    self._isolate_starting_corners()
+    self.board = deal(1, self.rng)[0]
     self.last_p1_move = None
     self.last_p2_move = None
     return self.board
-
-  def _isolate_starting_corners(self):
-    """Force each starting corner to be a 1-cell cluster so the game opens 1v1.
-
-    Each corner must hold a unique colour, and its in-bounds neighbours must
-    all differ from it. This guarantees get_score() returns (1, 1) before any
-    move has been played.
-    """
-    h, w, n = self.height, self.width, self.n_colors
-    p1 = (0, 0)
-    p2 = (h - 1, w - 1)
-
-    def neighbours(y, x):
-      out = []
-      for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-        ny, nx = y + dy, x + dx
-        if 0 <= ny < h and 0 <= nx < w:
-          out.append((ny, nx))
-      return out
-
-    # Make sure the two corners have different colours.
-    if self.board[p1] == self.board[p2]:
-      self.board[p2] = (int(self.board[p2]) + 1) % n
-
-    # Recolour any neighbour matching its corner.
-    for cy, cx in (p1, p2):
-      corner_color = int(self.board[cy, cx])
-      other_corner_color = (
-        int(self.board[p2]) if (cy, cx) == p1 else int(self.board[p1])
-      )
-      for ny, nx in neighbours(cy, cx):
-        if int(self.board[ny, nx]) != corner_color:
-          continue
-        # Pick a colour that isn't this corner's colour (and prefer not to
-        # equal the other corner's colour either — purely cosmetic).
-        for offset in range(1, n):
-          candidate = (corner_color + offset) % n
-          if candidate != corner_color and candidate != other_corner_color:
-            self.board[ny, nx] = candidate
-            break
-        else:
-          self.board[ny, nx] = (corner_color + 1) % n
-
-  def _generate_scattered_board(self):
-    """
-    Generates a board with small, scattered clusters to limit tile gains per move.
-    Maximum gain per move should be around 3-4 tiles for strategic gameplay.
-    """
-    board = np.zeros((self.height, self.width), dtype=int)
-
-    # Start with random distribution
-    board = np.random.randint(0, self.n_colors, (self.height, self.width))
-
-    for _ in range(1):
-      new_board = board.copy()
-      for y in range(self.height):
-        for x in range(self.width):
-          neighbor_colors = []
-          for dy, dx in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-            ny, nx = y + dy, x + dx
-            if 0 <= ny < self.height and 0 <= nx < self.width:
-              neighbor_colors.append(board[ny, nx])
-
-          if neighbor_colors:
-            color_counts = np.bincount(neighbor_colors, minlength=self.n_colors)
-            most_common = np.argmax(color_counts)
-
-            # LOW chance (30%) to match - keeps clusters small
-            if np.random.random() < 0.3:
-              new_board[y, x] = most_common
-      board = new_board
-
-    # Break up any large regions that might have formed
-    visited = np.zeros((self.height, self.width), dtype=bool)
-    max_cluster_size = 3  # Maximum 3 tiles per cluster (2-3 tiles per move)
-
-    for y in range(self.height):
-      for x in range(self.width):
-        if not visited[y, x]:
-          # Flood fill to find cluster size
-          region_color = board[y, x]
-          region_size = 0
-          stack = [(x, y)]
-          region_cells = []
-
-          while stack:
-            cx, cy = stack.pop()
-            if visited[cy, cx] or board[cy, cx] != region_color:
-              continue
-            visited[cy, cx] = True
-            region_size += 1
-            region_cells.append((cx, cy))
-
-            for dx, dy in [(1, 0), (-1, 0), (0, 1), (0, -1)]:
-              nx, ny = cx + dx, cy + dy
-              if 0 <= nx < self.width and 0 <= ny < self.height:
-                if not visited[ny, nx] and board[ny, nx] == region_color:
-                  stack.append((nx, ny))
-
-          # If cluster is too large, break it up
-          if region_size > max_cluster_size:
-            # Change excess cells to different colors
-            cells_to_change = region_size - max_cluster_size
-            np.random.shuffle(region_cells)
-            for cx, cy in region_cells[:cells_to_change]:
-              # Change to a different color
-              new_color = (
-                region_color + np.random.randint(1, self.n_colors)
-              ) % self.n_colors
-              board[cy, cx] = new_color
-
-    # Final pass: ensure colors are well distributed and scattered
-    # Add some randomness to break up any remaining patterns
-    for _ in range(2):
-      for y in range(self.height):
-        for x in range(self.width):
-          # 10% chance to randomize a cell to add variety
-          if np.random.random() < 0.1:
-            board[y, x] = np.random.randint(0, self.n_colors)
-
-    return board
 
   def get_owner_mask(self, start_x, start_y):
     """Returns a boolean mask of tiles owned by the player at start_x, start_y"""
@@ -248,8 +126,17 @@ class FloodItGame:
     return np.sum(temp_p1_mask), np.sum(temp_p2_mask)
 
   def is_game_over(self):
-    p1, p2 = self.get_score()
-    return (p1 + p2) >= (self.width * self.height)
+    """The game ends once no tile is within reach of both players."""
+    _, over = Boards.from_grids(self.board[None], HUMAN).settle()
+    return bool(over[0])
+
+  def settle(self):
+    """Hand each player the tiles only they can still reach. Call when the game is over."""
+    held, _ = Boards.from_grids(self.board[None], HUMAN).settle()
+    p1_tiles, p2_tiles = unpack(held[0]).astype(bool)
+    p1_color, p2_color = self.board[0, 0], self.board[-1, -1]
+    self.board[p1_tiles] = p1_color
+    self.board[p2_tiles] = p2_color
 
   def get_territory_masks(self):
     """Returns boolean masks for both players' territories"""

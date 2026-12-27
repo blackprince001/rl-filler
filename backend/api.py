@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import os
 import secrets
@@ -13,8 +14,9 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if project_root not in sys.path:
   sys.path.insert(0, project_root)
 
+from backend.agents import DEFAULT_LEVEL, Agent, load_agents
+from backend.boards import AI, Boards
 from backend.core_game import FloodItGame
-from backend.onnx_runner import QValueRunner
 from backend.telemetry import Telemetry, fetch_game, fetch_games, fetch_stats
 
 CLIENT_COOKIE = "rlfiller_client"
@@ -64,20 +66,25 @@ app.add_middleware(
 )
 
 
-# ── Model load ────────────────────────────────────────────────────────────
-model_path = Path(__file__).resolve().parent / "models" / "floodit_dqn.onnx"
-if model_path.exists():
-  runner: QValueRunner | None = QValueRunner(model_path)
-  print(f"ONNX model loaded from {model_path}")
-else:
-  print(f"Warning: ONNX model not found at {model_path}. Random fallback only.")
-  runner = None
+agents = load_agents()
 
 
 # ── HTTP endpoints ────────────────────────────────────────────────────────
 @app.get("/healthz")
 async def healthz():
-  return {"ok": True, "model_loaded": runner is not None}
+  return {"ok": True}
+
+
+@app.get("/levels")
+async def levels():
+  """The opponents on offer, weakest first, with ratings from playing each other."""
+  return {
+    "default": DEFAULT_LEVEL,
+    "items": [
+      {"level": a.level, "name": a.name, "about": a.about, "rating": a.rating}
+      for a in agents.values()
+    ],
+  }
 
 
 def _set_client_cookie(response: Response) -> str:
@@ -156,12 +163,13 @@ async def stats(
 
 
 # ── Game session helpers ──────────────────────────────────────────────────
-def build_state(game: FloodItGame, msg_type: str, game_id: str, ai_decision_info=None):
+def build_state(game: FloodItGame, msg_type: str, game_id: str, level: str, ai_decision_info=None):
   ai_score, you_score = game.get_score()
   ai_mask, you_mask = game.get_territory_masks()
   payload = {
     "type": msg_type,
     "game_id": game_id,
+    "level": level,
     "board": game.board.tolist(),
     "scores": [int(you_score), int(ai_score)],
     "you_territory": you_mask.tolist(),
@@ -174,47 +182,23 @@ def build_state(game: FloodItGame, msg_type: str, game_id: str, ai_decision_info
   return payload
 
 
-def pick_ai_move(game: FloodItGame):
-  ai_start_color = int(game.board[0, 0])
-  human_last = game.last_p2_move
-
-  def is_valid(action):
-    if action == ai_start_color:
-      return False
-    if human_last is not None and action == human_last:
-      return False
-    return True
-
-  if runner is not None:
-    q_values = runner.q_values(game.board)
-    valid_actions = [a for a in range(6) if is_valid(a)]
-    valid_q = [float(q_values[a]) for a in valid_actions]
-    all_q = [float(q_values[i]) for i in range(6)]
-
-    if valid_actions:
-      best = int(np.argmax(valid_q))
-      ai_color = valid_actions[best]
-    else:
-      ai_color = (ai_start_color + 1) % 6
-
-    return ai_color, {
-      "q_values": all_q,
-      "chosen_action": int(ai_color),
-      "valid_actions": valid_actions,
-      "valid_q_values": valid_q,
-    }
-
-  valid = [c for c in range(6) if is_valid(c)]
-  ai_color = int(np.random.choice(valid)) if valid else (ai_start_color + 1) % 6
-  return ai_color, None
+def pick_ai_move(game: FloodItGame, agent: Agent):
+  boards = Boards.from_grids(game.board[None], AI, banned=np.array([game.last_p2_move]))
+  color, scores = agent.choose(boards)
+  return color, {
+    "q_values": scores,
+    "chosen_action": color,
+    "valid_actions": [c for c in range(6) if scores[c] is not None],
+  }
 
 
 @app.websocket("/ws/game")
-async def game_endpoint(websocket: WebSocket):
+async def game_endpoint(websocket: WebSocket, level: str = DEFAULT_LEVEL):
   await websocket.accept()
   telemetry: Telemetry = app.state.telemetry
   client_hash = _hash_client(websocket.cookies.get(CLIENT_COOKIE))
 
+  agent = agents.get(level, agents[DEFAULT_LEVEL])
   game = FloodItGame()
   game_id = _new_game_id()
   ply = 0
@@ -226,7 +210,10 @@ async def game_endpoint(websocket: WebSocket):
     ply = 0
     ended = False
     telemetry.record_game_start(
-      game_id=game_id, client_id_hash=client_hash, initial_board=initial_board
+      game_id=game_id,
+      client_id_hash=client_hash,
+      initial_board=initial_board,
+      level=agent.level,
     )
 
   def log_move(side: str, color: int, q_values: list[float] | None):
@@ -261,7 +248,7 @@ async def game_endpoint(websocket: WebSocket):
 
   try:
     start_new_game(game.board.tolist())
-    await websocket.send_json(build_state(game, "INIT", game_id))
+    await websocket.send_json(build_state(game, "INIT", game_id, agent.level))
 
     while True:
       data = await websocket.receive_json()
@@ -269,43 +256,38 @@ async def game_endpoint(websocket: WebSocket):
       if data.get("type") == "RESET":
         # If a game was in progress and not finalized, leave its row open;
         # the client explicitly abandoned it. Start fresh.
+        agent = agents.get(data.get("level"), agent)
         game.reset()
         start_new_game(game.board.tolist())
-        await websocket.send_json(build_state(game, "INIT", game_id))
+        await websocket.send_json(build_state(game, "INIT", game_id, agent.level))
         continue
 
       if data.get("type") != "MOVE":
         continue
 
       user_color = int(data["color"])
-      if not game.play_move(user_color, is_player_1=False):
+      if ended or not game.play_move(user_color, is_player_1=False):
+        continue
+      if game.is_game_over():
+        game.settle()
+        log_move("you", user_color, None)
+        finalize(game.get_score()[::-1])  # get_score = (ai, you); we want (you, ai)
+        await websocket.send_json(build_state(game, "GAME_OVER", game_id, agent.level))
         continue
       log_move("you", user_color, None)
 
-      if game.is_game_over():
-        finalize(game.get_score()[::-1])  # get_score = (ai, you); we want (you, ai)
-        await websocket.send_json(build_state(game, "GAME_OVER", game_id))
-        continue
-
-      ai_color, decision = pick_ai_move(game)
-      move_valid = game.play_move(ai_color, is_player_1=True)
-      if not move_valid:
-        ai_start = int(game.board[0, 0])
-        for c in range(6):
-          if c != ai_start and (game.last_p2_move is None or c != game.last_p2_move):
-            game.play_move(c, is_player_1=True)
-            ai_color = c
-            break
-        if decision is not None:
-          decision["chosen_action"] = int(ai_color)
-      log_move("ai", ai_color, decision["q_values"] if decision else None)
-
-      if game.is_game_over():
+      # Looking ahead takes long enough to hold up everyone else's game.
+      ai_color, decision = await asyncio.to_thread(pick_ai_move, game, agent)
+      game.play_move(ai_color, is_player_1=True)
+      over = game.is_game_over()
+      if over:
+        game.settle()
+      log_move("ai", ai_color, decision["q_values"])
+      if over:
         finalize(game.get_score()[::-1])
-        await websocket.send_json(build_state(game, "GAME_OVER", game_id, ai_decision_info=decision))
-        continue
-
-      await websocket.send_json(build_state(game, "UPDATE", game_id, ai_decision_info=decision))
+      await websocket.send_json(
+        build_state(game, "GAME_OVER" if over else "UPDATE", game_id, agent.level, decision)
+      )
 
   except WebSocketDisconnect:
     return

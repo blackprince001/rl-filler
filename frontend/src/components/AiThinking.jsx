@@ -21,7 +21,7 @@ export default function AiThinking({ entries }) {
         <h2 className="text-lg font-semibold">
           Turn {shown.turn}: AI played {COLOR_NAMES[shown.move].toLowerCase()}
         </h2>
-        <p className="text-muted">The taller the bar, the better it rated that colour.{shown.valid && " Crossed-out ones weren't allowed."}</p>
+        <p className="text-muted">The taller the bar, the better it rated that colour.{shown.valid && " The rest weren't allowed."}</p>
       </div>
       <Scores entry={shown} />
       {entries.length > 1 && (
@@ -48,26 +48,28 @@ export default function AiThinking({ entries }) {
 }
 
 function Scores({ entry }) {
-  const low = Math.min(...entry.qValues);
-  const range = Math.max(...entry.qValues) - low || 1;
+  // Newer games leave out the score of a colour that wasn't allowed.
+  const scored = entry.qValues.filter((q) => q !== null);
+  const low = Math.min(...scored);
+  const range = Math.max(...scored) - low || 1;
   return (
     <ol className="grid grid-cols-6 gap-2">
       {entry.qValues.map((q, i) => {
         const chosen = i === entry.move;
-        const playable = !entry.valid || entry.valid.includes(i);
+        const playable = q !== null && (!entry.valid || entry.valid.includes(i));
         return (
           <li key={i} className="flex flex-col items-center gap-2">
             <div className="flex h-28 w-full items-end">
               <span
                 className={`w-full rounded-xl transition-[height,opacity] duration-300 ${chosen ? "" : "opacity-35"}`}
-                style={{ height: `${14 + ((q - low) / range) * 86}%`, backgroundColor: COLORS[i] }}
+                style={{ height: q === null ? 0 : `${14 + ((q - low) / range) * 86}%`, backgroundColor: COLORS[i] }}
               />
             </div>
             <span
               title={playable ? undefined : "Not allowed that turn"}
-              className={`text-sm tabular-nums ${chosen ? "font-semibold" : "text-muted"} ${playable ? "" : "line-through"}`}
+              className={`text-sm tabular-nums ${chosen ? "font-semibold" : "text-muted"} ${playable || q === null ? "" : "line-through"}`}
             >
-              {q.toFixed(1)}
+              {q === null ? "–" : q.toFixed(1)}
             </span>
           </li>
         );

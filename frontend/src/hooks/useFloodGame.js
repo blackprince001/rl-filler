@@ -8,14 +8,20 @@ const RECONNECT_MS = 3000;
 // The server answers with both moves at once. Holding the reply back lets your flood land first.
 const YOUR_MOVE_MS = 650;
 
-const EMPTY = { id: null, board: null, lastAiMove: null, log: [], over: false };
+const EMPTY = { id: null, level: null, board: null, lastAiMove: null, log: [], over: false };
 
-export function useFloodGame() {
+/** `level` is who the next game is against. The one on the board keeps the opponent it started with. */
+export function useFloodGame(level) {
   const [conn, setConn] = useState("connecting");
   const [game, setGame] = useState(EMPTY);
   const [thinking, setThinking] = useState(false);
   const socket = useRef(null);
   const movedAt = useRef(0);
+  const nextLevel = useRef(level);
+
+  useEffect(() => {
+    nextLevel.current = level;
+  }, [level]);
 
   useEffect(() => {
     let left = false;
@@ -25,7 +31,7 @@ export function useFloodGame() {
     function receive(msg) {
       setThinking(false);
       if (msg.type === "INIT") {
-        setGame({ ...EMPTY, id: msg.game_id, board: msg.board });
+        setGame({ ...EMPTY, id: msg.game_id, level: msg.level, board: msg.board });
         return;
       }
       const decision = msg.ai_decision;
@@ -57,7 +63,7 @@ export function useFloodGame() {
     }
 
     function connect() {
-      const ws = new WebSocket(WS_URL);
+      const ws = new WebSocket(nextLevel.current ? `${WS_URL}?level=${nextLevel.current}` : WS_URL);
       socket.current = ws;
       ws.onopen = () => setConn("open");
       ws.onclose = () => {
@@ -94,9 +100,9 @@ export function useFloodGame() {
     send({ type: "MOVE", color });
   };
 
-  const restart = () => {
+  const restart = (against = level) => {
     movedAt.current = 0;
-    send({ type: "RESET" });
+    send({ type: "RESET", level: against });
   };
 
   return { ...game, conn, thinking, play, restart, winner: game.over ? winnerOf(game.board) : null };

@@ -1,4 +1,4 @@
-export default function Segmented({ label, options, value, onChange }) {
+export default function Segmented({ label, options, value, onChange, disabled }) {
   const index = options.findIndex((o) => o.value === value);
   return (
     <div
@@ -20,6 +20,7 @@ export default function Segmented({ label, options, value, onChange }) {
         <button
           key={o.value}
           type="button"
+          disabled={disabled}
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
           className={`relative min-h-9 whitespace-nowrap rounded-xl px-3.5 text-[15px] font-semibold transition-colors ${

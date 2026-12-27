@@ -74,6 +74,7 @@ function Replay({ game }) {
         <ScoredBoard
           board={move ? move.board_after : game.initial_board}
           active={move?.side}
+          level={game.level}
           status={ply === moves.length ? resultLabel(game.winner) : ""}
         />
         <section className="flex flex-col gap-2 rounded-3xl bg-tile p-4 sm:p-5">

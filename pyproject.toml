@@ -28,6 +28,8 @@ train = [
 ]
 dev = [
     "ruff>=0.14.8",
+    "pytest>=8.4.0",
+    "httpx>=0.28.0",
 ]
 
 [project.scripts]

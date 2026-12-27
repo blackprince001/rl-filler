@@ -7,7 +7,7 @@ import Segmented from "../components/Segmented";
 import Shell from "../components/Shell";
 import { useFetched } from "../hooks/useFetched";
 import { fetchGames } from "../lib/api";
-import { plural, resultLabel, timeAgo } from "../lib/labels";
+import { levelName, plural, resultLabel, timeAgo } from "../lib/labels";
 import { navigate } from "../lib/router";
 
 const OUTCOMES = [
@@ -62,7 +62,7 @@ export default function HistoryPage({ scope }) {
               </span>
             </div>
             <div className="-mt-3 flex justify-between gap-2 text-[15px] text-muted">
-              <span>{plural(g.plies, "move")}</span>
+              <span>{g.level ? `vs ${levelName(g.level)}` : plural(g.plies, "move")}</span>
               <span>{timeAgo(g.ended_at || g.created_at)}</span>
             </div>
           </a>

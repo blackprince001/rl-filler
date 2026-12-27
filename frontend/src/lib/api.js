@@ -24,6 +24,10 @@ export async function ensureSession() {
   }
 }
 
+export async function fetchLevels() {
+  return request("/levels");
+}
+
 export async function fetchGames({ scope = "mine", page = 1 } = {}) {
   return request(`/games?scope=${scope}&page=${page}&page_size=24`);
 }

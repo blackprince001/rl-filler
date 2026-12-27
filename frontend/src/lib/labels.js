@@ -2,6 +2,10 @@ export function resultLabel(winner) {
   return { human: "You won", ai: "You lost", tie: "Tie" }[winner];
 }
 
+export function levelName(level) {
+  return level[0].toUpperCase() + level.slice(1);
+}
+
 export function percent(part, whole) {
   return whole ? `${Math.round((part / whole) * 100)}%` : "–";
 }

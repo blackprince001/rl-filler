@@ -1,6 +1,6 @@
 # Flood-It AI: Deep Reinforcement Learning Game
 
-A competitive Flood-It game where you play against an AI trained using Deep Q-Network (DQN) from Stable Baselines3.
+Two-player Flood-It on an 8 by 7 board. You start in the bottom-right corner, the AI in the top-left, and there are four opponents to pick from.
 
 <img width="1596" height="927" alt="screenshot" src="https://github.com/user-attachments/assets/60747647-e15a-4008-b673-677178fa8185" />
 
@@ -26,33 +26,15 @@ cd frontend
 bun run install
 ```
 
-### Step 3: Train the Model
-
-Before playing, you need to train the AI model:
+### Step 3: Start the Backend API
 
 ```bash
-cd backend
-uv run training/train.py
-```
-
-This will:
-
-- Create a DQN model with CNN policy
-- Train for 100,000 timesteps (increase to 1M+ for better results)
-- Save the model to `backend/models/floodit_dqn.zip`
-
-**Note**: Training may take several minutes. For better AI performance, consider training for 1M+ timesteps by editing `training/train.py`.
-
-### Step 4: Start the Backend API
-
-```bash
-cd backend
-uv run uvicorn api:app --reload
+uv run uvicorn backend.api:app --reload
 ```
 
 The API will be available at `http://localhost:8000`
 
-### Step 5: Start the Frontend
+### Step 4: Start the Frontend
 
 In a new terminal:
 
@@ -62,3 +44,38 @@ bun run dev
 ```
 
 The React app will be available at `http://localhost:5173` (or the port shown in the terminal)
+
+The trained models are in the repo, so there's nothing to train before playing.
+
+## The opponents
+
+| Level | How it plays |
+|---|---|
+| Easy | The original DQN, trained against greedy and then random moves |
+| Medium | Copies how people played in recorded games |
+| Hard | Takes the most tiles it can each turn |
+| Expert | Looks four moves ahead and judges the result with a network trained by self-play |
+
+The ratings in the app come from a tournament where every agent plays every other, on the same boards from both corners. They're Elo, with the original DQN set to 1000.
+
+## Boards and endings
+
+No starting clump is bigger than two tiles, and both corners open equally well to within a tile over the first four turns. The game ends once no tile is within reach of both players. Tiles only one player can reach go to that player.
+
+## Training
+
+```bash
+# Learn by self-play. About half an hour on an M3 Max.
+uv run --group train python -m backend.training.selfplay --out runs/v1
+
+# Shift that network towards how people play, from a file of recorded games.
+uv run --group train python -m backend.training.imitate --games games.jsonl --start runs/v1/round0600.pt --out runs/people.pt
+
+# Export both for the server, then rate everyone.
+uv run --group train python scripts/export_judges.py runs/v1/round0600.pt runs/people.pt
+uv run --group train python -m backend.training.ladder --run runs/v1/round0600.pt --people runs/people.pt --out backend/models/ratings.json
+```
+
+`backend/training/train.py` is the original DQN training script.
+
+Run the tests with `uv run pytest`.
